@@ -1,0 +1,8 @@
+type: yml
+metadata:
+  release: v0.0.1-alpha
+server:
+  http:
+    address: localhost:9991
+    readTimeout: 60s
+    writeTimeout: 60s
