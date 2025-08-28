@@ -10,7 +10,8 @@ import (
 /*
 ProvideServer initializes and returns a new Server instance loaded with runtime dependencies.
 */
-func ProvideServer(log *zap.SugaredLogger,
+func ProvideServer(
+	log *zap.SugaredLogger,
 	config *koanf.Koanf,
 	http *http.Server,
 ) *server.Server {

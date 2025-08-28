@@ -6,3 +6,16 @@ server:
     address: localhost:9991
     readTimeout: 60s
     writeTimeout: 60s
+slops:
+  gitlab:
+    events:
+      subscribed:
+        - "Push Hook"
+    instance:
+      - gitlab.com: ""
+  github:
+    events:
+      subscribed:
+        - "push"
+    instance:
+      - github.com: ""

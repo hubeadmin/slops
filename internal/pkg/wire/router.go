@@ -1,22 +1,23 @@
 package wire
 
 import (
+	ginzap "github.com/gin-contrib/zap"
+	"github.com/gin-gonic/gin"
+	"github.com/hubeadmin/slops/internal/pkg/api/v1/handlers"
+	"go.uber.org/zap"
 	"io"
 	"net/http"
 	"time"
-
-	"github.com/gin-gonic/gin"
-	"go.uber.org/zap"
 )
 
 // ProvideRouterEngine creates and configures a Gin HTTP router.
-func ProvideRouterEngine(log *zap.SugaredLogger) *gin.Engine {
+func ProvideRouterEngine(log *zap.SugaredLogger, gitForgeHandler *handlers.GitForgeHandler) *gin.Engine {
 	router := gin.New()
 
 	// Disable default Gin logging since we're using zap
 	gin.DefaultWriter = io.Discard
 
-	router.Use(ginZapLogger(log))
+	router.Use(ginzap.Ginzap(log.Desugar(), time.RFC3339, true))
 
 	router.Use(gin.Recovery())
 
@@ -32,52 +33,19 @@ func ProvideRouterEngine(log *zap.SugaredLogger) *gin.Engine {
 		c.JSON(http.StatusOK, gin.H{"status": "ready"})
 	})
 
-	return router
-}
+	api := router.Group("/api")
+	{
+		v1 := api.Group("/v1")
+		{
+			// Cancels all ongoing prompts
+			v1.GET("/cancel")
+			// Clears the context for the current merge request
+			v1.GET("/clear")
+			// Handle webhooks for git forges
+			v1.POST("/webhook", gitForgeHandler.HandleWebhook)
 
-// ginZapLogger returns a gin.HandlerFunc (middleware) that logs requests using zap.
-func ginZapLogger(logger *zap.SugaredLogger) gin.HandlerFunc {
-	return func(context *gin.Context) {
-		start := time.Now()
-		path := context.Request.URL.Path
-		raw := context.Request.URL.RawQuery
-
-		context.Next()
-
-		param := gin.LogFormatterParams{
-			Request:      context.Request,
-			TimeStamp:    time.Now(),
-			Latency:      time.Since(start),
-			ClientIP:     context.ClientIP(),
-			Method:       context.Request.Method,
-			StatusCode:   context.Writer.Status(),
-			ErrorMessage: context.Errors.ByType(gin.ErrorTypePrivate).String(),
-			BodySize:     context.Writer.Size(),
-			Keys:         context.Keys,
-		}
-
-		if raw != "" {
-			path = path + "?" + raw
-		}
-
-		param.Path = path
-
-		logger.Infow("HTTP Request",
-			"method", param.Method,
-			"path", param.Path,
-			"status", param.StatusCode,
-			"latency", param.Latency,
-			"client_ip", param.ClientIP,
-			"body_size", param.BodySize,
-		)
-
-		if param.ErrorMessage != "" {
-			logger.Errorw("HTTP Request Error",
-				"method", param.Method,
-				"path", param.Path,
-				"status", param.StatusCode,
-				"error", param.ErrorMessage,
-			)
 		}
 	}
+
+	return router
 }

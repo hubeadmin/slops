@@ -7,6 +7,7 @@
 package wire
 
 import (
+	"github.com/hubeadmin/slops/internal/pkg/api/v1/handlers"
 	"github.com/hubeadmin/slops/internal/pkg/server"
 	"github.com/knadh/koanf/v2"
 	"go.uber.org/zap"
@@ -28,8 +29,23 @@ func InitializeLogger() *zap.SugaredLogger {
 func InitializeServer() (*server.Server, error) {
 	sugaredLogger := ProvideLogger()
 	koanfKoanf := ProvideConfig(sugaredLogger)
-	engine := ProvideRouterEngine(sugaredLogger)
+	gitForgeHandler := ProvideGitForgeHandler(koanfKoanf, sugaredLogger)
+	engine := ProvideRouterEngine(sugaredLogger, gitForgeHandler)
 	httpServer := ProvideHTTPServer(koanfKoanf, engine)
 	serverServer := ProvideServer(sugaredLogger, koanfKoanf, httpServer)
 	return serverServer, nil
+}
+
+func InitializeGitlabHandler() (*handlers.GitlabHandler, error) {
+	sugaredLogger := ProvideLogger()
+	koanfKoanf := ProvideConfig(sugaredLogger)
+	gitlabHandler := ProvideGitlabHandler(koanfKoanf, sugaredLogger)
+	return gitlabHandler, nil
+}
+
+func InitializeGitForgeHandlers() (*handlers.GitForgeHandler, error) {
+	sugaredLogger := ProvideLogger()
+	koanfKoanf := ProvideConfig(sugaredLogger)
+	gitForgeHandler := ProvideGitForgeHandler(koanfKoanf, sugaredLogger)
+	return gitForgeHandler, nil
 }

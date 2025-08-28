@@ -6,7 +6,7 @@ build:
 
 # Run the application
 run:
-	export SLOPS_CONFIG_PATH=./config/local.yaml && go run ./cmd/slops
+	export SLOPS_CONFIG_PATH=./config/local.yaml && export SLOPS_LOG_LEVE=debug && go run ./cmd/slops
 
 # Test the application
 test:
