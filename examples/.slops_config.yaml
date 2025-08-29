@@ -1,0 +1,28 @@
+slops:
+  # Required field for API compatibility declaration, repo configs aren't guaranteed to persist in schema across
+  # versions
+  version: v1
+config:
+  deployments:
+    - source:
+        ## The directory which holds the application (allows to ignore documentation/examples or other unnecessary files)
+        dir: "*"
+      target:
+        ## The repository within which the deployment definition lives
+        url: https://gitlab.com/example.git
+    - source:
+        ## Only consider this file for deployment config changes
+        dir: "localDir/myapp/frontend/main.js"
+      target:
+        ## Deployment repository and the directory within which the deployments are defined
+        url: https://gitlab.com/hubeadmin/server.git
+        dir: /helm
+    - source:
+        ## Specifically declare the code we want to watch, prevents action on directories irrelevant to deployment
+        dir: "localDir/myapp/backend/server.go"
+      target:
+        ## 'self' is a protected string, it declares that the deployment configuration is within the same repository
+        url: self
+        ## And tell slops which directory that deployment lives in
+        dir: /ansible
+
