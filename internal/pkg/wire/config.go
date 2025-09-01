@@ -54,8 +54,8 @@ func ProvideConfig(log *zap.SugaredLogger) *koanf.Koanf {
 	err = koanfConfig.Load(env.Provider(constants.ProjectEnvPrefix, ".", func(s string) string {
 		log.Debugln("override config variable", "env", s)
 
-		return strings.ReplaceAll(strings.ToLower(
-			strings.TrimPrefix(s, constants.ProjectEnvPrefix)), "_", ".")
+		return strings.Replace(strings.ToLower(
+			strings.TrimPrefix(s, constants.ProjectEnvPrefix)), "_", ".", 1)
 	}), nil)
 	if err != nil {
 		log.Fatalln("error loading config", err)
