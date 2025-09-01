@@ -58,7 +58,7 @@ func (h *GitlabHandler) Webhook(ctx *gin.Context) {
 	}
 
 	var payload Payload
-	if err := ctx.ShouldBind(payload); err != nil {
+	if err := ctx.ShouldBind(&payload); err != nil {
 		h.log.Errorf("failed to decode GitLab webhook payload: %v", err)
 		ctx.AbortWithStatus(http.StatusBadRequest)
 	}
