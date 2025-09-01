@@ -10,7 +10,9 @@ RUN apk add --no-cache git ca-certificates
 COPY go.mod go.sum ./
 
 # Download dependencies
+RUN go mod tidy && go mod vendor
 RUN go mod download
+
 
 # Copy source code
 COPY . .
