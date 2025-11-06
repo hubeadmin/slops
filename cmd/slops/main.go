@@ -1,14 +1,24 @@
 package main
 
 import (
-	"github.com/hubeadmin/slops/internal/pkg/injector"
 	"log"
+
+	"github.com/hubeadmin/slops/internal/pkg/container"
+	"github.com/hubeadmin/slops/internal/pkg/server"
+	"github.com/samber/do/v2"
 )
 
 func main() {
-	server, err := injector.InitializeServer()
+	injector, err := container.NewContainer()
+	if err != nil {
+		log.Fatalf("Failed to create DI container: %v", err)
+	}
+	defer injector.Shutdown()
+
+	srv, err := do.Invoke[*server.Server](injector)
 	if err != nil {
 		log.Fatalf("Failed to initialize server: %v", err)
 	}
-	server.StartHTTPServer()
+
+	srv.StartHTTPServer()
 }

@@ -1,9 +1,12 @@
-package injector
+package container
 
 import (
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/adrg/xdg"
@@ -16,50 +19,30 @@ import (
 	"github.com/knadh/koanf/providers/env"
 	"github.com/knadh/koanf/providers/file"
 	"github.com/knadh/koanf/v2"
+	"github.com/samber/do/v2"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"gopkg.in/natefinch/lumberjack.v2"
-	"io"
-	"net/http"
-	"strings"
 )
 
-func InitializeConfig() *koanf.Koanf {
-	sugaredLogger := ProvideLogger()
-	koanfKoanf := ProvideConfig(sugaredLogger)
-	return koanfKoanf
+// NewContainer creates and configures a new DI container with all services
+func NewContainer() (do.Injector, error) {
+	injector := do.New()
+
+	// Register all providers
+	do.ProvideValue(injector, provideLogger)
+	do.ProvideValue(injector, provideConfig)
+	do.ProvideValue(injector, provideGitlabHandler)
+	do.ProvideValue(injector, provideGitForgeHandler)
+	do.ProvideValue(injector, provideRouterEngine)
+	do.ProvideValue(injector, provideHTTPServer)
+	do.ProvideValue(injector, provideServer)
+
+	return injector, nil
 }
 
-func InitializeLogger() *zap.SugaredLogger {
-	sugaredLogger := ProvideLogger()
-	return sugaredLogger
-}
-
-func InitializeServer() (*server.Server, error) {
-	sugaredLogger := ProvideLogger()
-	koanfKoanf := ProvideConfig(sugaredLogger)
-	gitForgeHandler := ProvideGitForgeHandler(koanfKoanf, sugaredLogger)
-	engine := ProvideRouterEngine(sugaredLogger, gitForgeHandler)
-	httpServer := ProvideHTTPServer(koanfKoanf, engine)
-	serverServer := ProvideServer(sugaredLogger, koanfKoanf, httpServer)
-	return serverServer, nil
-}
-
-func InitializeGitlabHandler() (*handlers.GitlabHandler, error) {
-	sugaredLogger := ProvideLogger()
-	koanfKoanf := ProvideConfig(sugaredLogger)
-	gitlabHandler := ProvideGitlabHandler(koanfKoanf, sugaredLogger)
-	return gitlabHandler, nil
-}
-
-func InitializeGitForgeHandlers() (*handlers.GitForgeHandler, error) {
-	sugaredLogger := ProvideLogger()
-	koanfKoanf := ProvideConfig(sugaredLogger)
-	gitForgeHandler := ProvideGitForgeHandler(koanfKoanf, sugaredLogger)
-	return gitForgeHandler, nil
-}
-
-func ProvideLogger() *zap.SugaredLogger {
+// provideLogger creates and configures the logger
+func provideLogger(injector do.Injector) (*zap.SugaredLogger, error) {
 	logFileWriter := &lumberjack.Logger{
 		Filename:   constants.DefaultLogFilePath,
 		MaxSize:    constants.DefaultMaxLogSize,
@@ -68,52 +51,48 @@ func ProvideLogger() *zap.SugaredLogger {
 		Compress:   constants.DefaultLogCompress,
 	}
 
-	var defferedLog []string
+	var deferredLog []string
 
-	if logFile := os.Getenv(fmt.Sprintf("%sLOG_FILE", constants.ProjectEnvPrefix)); logFile == "" {
+	if logFile := os.Getenv(fmt.Sprintf("%sLOG_FILE", constants.ProjectEnvPrefix)); logFile != "" {
 		logFileWriter.Filename = logFile
 	}
 
 	logLevel := os.Getenv(fmt.Sprintf("%sLOG_LEVEL", constants.ProjectEnvPrefix))
 
 	logRetentionDaysEnv := fmt.Sprintf("%sLOG_RETENTION_DAYS", constants.ProjectEnvPrefix)
-
 	if logRetentionDays := os.Getenv(logRetentionDaysEnv); logRetentionDays != "" {
 		if logRetentionDaysInt, convError := strconv.Atoi(logRetentionDays); convError == nil {
 			logFileWriter.MaxAge = logRetentionDaysInt
 		} else {
-			defferedLog = append(defferedLog, fmt.Sprintf(
+			deferredLog = append(deferredLog, fmt.Sprintf(
 				"%s: Failed to parse log retention days, must be an int", logRetentionDaysEnv),
 			)
 		}
 	}
 
 	logMaxSizeEnv := fmt.Sprintf("%sLOG_MAX_SIZE", constants.ProjectEnvPrefix)
-
 	if logMaxSize := os.Getenv(logMaxSizeEnv); logMaxSize != "" {
 		if logMaxSizeInt, convError := strconv.Atoi(logMaxSize); convError == nil {
 			logFileWriter.MaxSize = logMaxSizeInt
 		} else {
-			defferedLog = append(defferedLog,
+			deferredLog = append(deferredLog,
 				fmt.Sprintf("%s: Failed to parse log max size bytes, must be an int", logMaxSizeEnv),
 			)
 		}
 	}
 
 	logCompressEnv := fmt.Sprintf("%sLOG_COMPRESS", constants.ProjectEnvPrefix)
-
 	if logCompress := os.Getenv(logCompressEnv); logCompress != "" {
 		if logCompressBool, convErr := strconv.ParseBool(logCompress); convErr == nil {
 			logFileWriter.Compress = logCompressBool
 		} else {
-			defferedLog = append(defferedLog,
+			deferredLog = append(deferredLog,
 				fmt.Sprintf("%s: Failed to parse log compression, must be a boolean", logCompressEnv),
 			)
 		}
 	}
 
 	zapLevel := zapcore.InfoLevel
-
 	switch logLevel {
 	case "debug":
 		zapLevel = zapcore.DebugLevel
@@ -125,7 +104,6 @@ func ProvideLogger() *zap.SugaredLogger {
 
 	productionEncoderConfig := zap.NewProductionEncoderConfig()
 	productionEncoderConfig.EncodeTime = zapcore.ISO8601TimeEncoder
-
 	productionEncoderConfig.EncodeLevel = zapcore.CapitalColorLevelEncoder
 	productionEncoderConfig.EncodeCaller = zapcore.ShortCallerEncoder
 	productionEncoderConfig.EncodeTime = zapcore.TimeEncoderOfLayout(time.DateTime)
@@ -138,14 +116,17 @@ func ProvideLogger() *zap.SugaredLogger {
 	)
 
 	logger := zap.New(core).Sugar()
-	for _, dLog := range defferedLog {
+	for _, dLog := range deferredLog {
 		logger.Info(dLog)
 	}
 
-	return logger
+	return logger, nil
 }
 
-func ProvideConfig(log *zap.SugaredLogger) *koanf.Koanf {
+// provideConfig creates and configures the config
+func provideConfig(injector do.Injector) (*koanf.Koanf, error) {
+	log := do.MustInvoke[*zap.SugaredLogger](injector)
+
 	koanfConfig := koanf.New(".")
 
 	var configPath string
@@ -159,6 +140,7 @@ func ProvideConfig(log *zap.SugaredLogger) *koanf.Koanf {
 	if err != nil {
 		log.Fatalln("error loading config", err)
 	}
+
 	// Environment variable override for SLOPS_* prefixed env vars
 	err = koanfConfig.Load(env.Provider(constants.ProjectEnvPrefix, ".", func(s string) string {
 		log.Debugln("override config variable", "env", s)
@@ -170,21 +152,37 @@ func ProvideConfig(log *zap.SugaredLogger) *koanf.Koanf {
 		log.Fatalln("error loading config", err)
 	}
 
-	return koanfConfig
+	return koanfConfig, nil
 }
 
-func ProvideRouterEngine(log *zap.SugaredLogger, gitForgeHandler *handlers.GitForgeHandler) *gin.Engine {
+// provideGitlabHandler creates the GitLab handler
+func provideGitlabHandler(injector do.Injector) (*handlers.GitlabHandler, error) {
+	config := do.MustInvoke[*koanf.Koanf](injector)
+	log := do.MustInvoke[*zap.SugaredLogger](injector)
+
+	return handlers.NewGitlabHandler(config, log.Named("gitlab.handler")), nil
+}
+
+// provideGitForgeHandler creates the GitForge handler
+func provideGitForgeHandler(injector do.Injector) (*handlers.GitForgeHandler, error) {
+	config := do.MustInvoke[*koanf.Koanf](injector)
+	log := do.MustInvoke[*zap.SugaredLogger](injector)
+
+	return handlers.NewGitForgeHandler(config, log), nil
+}
+
+// provideRouterEngine creates and configures the Gin router
+func provideRouterEngine(injector do.Injector) (*gin.Engine, error) {
+	log := do.MustInvoke[*zap.SugaredLogger](injector)
+	gitForgeHandler := do.MustInvoke[*handlers.GitForgeHandler](injector)
+
 	router := gin.New()
 
 	// Disable default Gin logging since we're using zap
 	gin.DefaultWriter = io.Discard
 
 	router.Use(ginzap.Ginzap(log.Desugar(), time.RFC3339, true))
-
 	router.Use(gin.Recovery())
-
-	//// Swagger documentation
-	//router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Add basic health check routes
 	router.GET("/health", func(c *gin.Context) {
@@ -205,34 +203,30 @@ func ProvideRouterEngine(log *zap.SugaredLogger, gitForgeHandler *handlers.GitFo
 			v1.GET("/clear")
 			// Handle webhooks for git forges
 			v1.POST("/webhook", gitForgeHandler.HandleWebhook)
-
 		}
 	}
 
-	return router
+	return router, nil
 }
 
-func ProvideHTTPServer(config *koanf.Koanf, router *gin.Engine) *http.Server {
+// provideHTTPServer creates the HTTP server
+func provideHTTPServer(injector do.Injector) (*http.Server, error) {
+	config := do.MustInvoke[*koanf.Koanf](injector)
+	router := do.MustInvoke[*gin.Engine](injector)
+
 	return &http.Server{
 		Addr:         config.MustString("server.http.address"),
 		ReadTimeout:  config.MustDuration("server.http.readTimeout"),
 		WriteTimeout: config.MustDuration("server.http.writeTimeout"),
 		Handler:      router,
-	}
+	}, nil
 }
 
-func ProvideServer(
-	log *zap.SugaredLogger,
-	config *koanf.Koanf,
-	http *http.Server,
-) *server.Server {
-	return server.NewServer(log, config, http)
-}
+// provideServer creates the main server
+func provideServer(injector do.Injector) (*server.Server, error) {
+	log := do.MustInvoke[*zap.SugaredLogger](injector)
+	config := do.MustInvoke[*koanf.Koanf](injector)
+	httpServer := do.MustInvoke[*http.Server](injector)
 
-func ProvideGitlabHandler(c *koanf.Koanf, log *zap.SugaredLogger) *handlers.GitlabHandler {
-	return handlers.NewGitlabHandler(c, log.Named("gitlab.handler"))
-}
-
-func ProvideGitForgeHandler(c *koanf.Koanf, log *zap.SugaredLogger) *handlers.GitForgeHandler {
-	return handlers.NewGitForgeHandler(c, log)
+	return server.NewServer(log, config, httpServer), nil
 }
